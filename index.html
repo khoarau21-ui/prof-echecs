@@ -95,7 +95,18 @@ select{font:16px Inter,sans-serif;min-height:44px;background:var(--bg);color:var
 #promo div{display:flex;gap:8px;background:var(--panel);padding:12px;border-radius:10px}
 #promo button{width:64px;height:64px;font-size:46px;background:var(--light);border:0;border-radius:8px;cursor:pointer}
 #report{display:none}#report.on{display:block}
-body.work #evalbar{visibility:hidden}
+body.work #evalbar,body.lesson #evalbar{visibility:hidden}
+body.lesson .gm,body.lesson .nl{display:none!important}body:not(.lesson) .lm{display:none!important}
+#lessonCard{margin-top:12px;max-width:640px;border:2px solid var(--tip)}
+#lessonCard h2{margin:2px 0 8px}#lessonText{font-size:16px}
+#lessonCard .ask{background:#ffffff0d;border-radius:8px;padding:8px 12px;margin:12px 0 0}
+.choices{display:grid;gap:8px;margin-top:10px}.choice{text-align:start;height:auto;padding:10px 14px!important;line-height:1.35}
+.fb{margin:10px 0 0;font-weight:600;min-height:1em}.fb.ok{color:var(--good)}.fb.no{color:var(--bad)}
+#lessonCard .row{display:flex;gap:8px;margin-top:12px}
+#lessonList{display:grid;gap:6px}
+.lesson-item{display:flex;align-items:center;gap:10px;min-height:44px;padding:6px 10px;border-radius:8px;border:1px solid var(--line);background:none;color:var(--ink);font:500 15px Inter,sans-serif;text-align:start;cursor:pointer}
+.lesson-item.cur{border-color:var(--tip);background:#f3b84b1a}
+.lesson-item .num{flex:none;width:28px;height:28px;border-radius:50%;display:grid;place-items:center;background:#ffffff14;font-weight:700;font-size:14px}
 body.work .gm{display:none!important}body:not(.work) .tm{display:none!important}
 .tabs{max-width:1240px;margin:0 auto;padding:4px 16px 8px;display:flex;gap:8px;flex-wrap:wrap}
 .tabs button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
@@ -132,6 +143,7 @@ button.b:disabled{opacity:.5;cursor:default}
 <nav class="tabs" role="tablist">
   <button id="tabPlay" role="tab" aria-selected="true">Jouer avec le prof</button>
   <button id="tabWork" role="tab" aria-selected="false">Travailler mes points faibles</button>
+  <button id="tabLesson" role="tab" aria-selected="false">Leçons</button>
 </nav>
 <main>
   <section>
@@ -145,6 +157,14 @@ button.b:disabled{opacity:.5;cursor:default}
         </div>
       </div>
     </div>
+    <div class="card lm" id="lessonCard">
+      <p class="small" id="lessonStep" style="margin:0"></p>
+      <h2 id="lessonTitle"></h2>
+      <div id="lessonText"></div>
+      <div id="lessonTask"></div>
+      <p id="lessonFb" class="fb"></p>
+      <div class="row"><button class="b" id="lessonPrev">Précédent</button><button class="b" id="lessonNext">Suivant</button></div>
+    </div>
     <div class="card tm" id="trainCard">
       <h2 id="trainCount">Entraînement</h2>
       <p id="trainText"></p>
@@ -153,13 +173,18 @@ button.b:disabled{opacity:.5;cursor:default}
     <div id="review"><span id="reviewText">Tu revois une position passée.</span><button class="b" id="backBtn">Retour à la partie</button></div>
     <div class="under">
       <button class="b gm" id="undoBtn">Annuler mon coup</button>
-      <button class="b" id="hintBtn">Indice</button>
+      <button class="b nl" id="hintBtn">Indice</button>
       <button class="b main gm" id="newBtn">Nouvelle partie</button>
       <button class="b gm" id="resignBtn">Abandonner et analyser</button>
       <span id="status"></span>
     </div>
   </section>
   <aside>
+    <div class="card lm" id="lessonsCard">
+      <h2>Les leçons</h2>
+      <p class="small" id="lessonDone" style="margin:0 0 10px"></p>
+      <div id="lessonList"></div>
+    </div>
     <div class="card tm" id="workCard">
       <h2>Mes points faibles</h2>
       <div id="workProfile"></div>
@@ -220,6 +245,7 @@ button.b:disabled{opacity:.5;cursor:default}
 <script src="chess.js"></script>
 <script src="engine.js"></script>
 <script src="coach.js"></script>
+<script src="lessons.js"></script>
 <script src="app.js"></script>
 <script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
 </body>

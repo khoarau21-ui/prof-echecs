@@ -12,9 +12,9 @@
   let stats = { gaffes: 0, erreurs: 0, ratees: 0, evitees: 0 };
   let marks = { arrows: [], squares: [] };
   let selected = null, busy = false, pending = null, hintStep = 0, viewFen = null, ended = false;
-  let record = [], lastThreat = 0, result = null, train = null;
-  const cur = () => (train && train.g) || game;
-  const side = () => (train && train.g) ? train.side : me;
+  let record = [], lastThreat = 0, result = null, train = null, lesson = null;
+  const cur = () => (lesson && lesson.g) || (train && train.g) || game;
+  const side = () => (lesson && lesson.g) ? lesson.side : (train && train.g) ? train.side : me;
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
@@ -109,7 +109,7 @@
   }
   function setStatus() {
     let t = '';
-    if (train) t = '';
+    if (train || lesson) t = '';
     else if (viewFen) t = 'Position passée';
     else if (game.in_checkmate()) t = game.turn() === me ? 'Échec et mat, tu as perdu' : 'Échec et mat, tu as gagné !';
     else if (game.in_draw() || game.in_stalemate()) t = 'Partie nulle';
@@ -135,8 +135,9 @@
   }
 
   function tryMove(from, to, promotion) {
+    if (lesson) return lessonMove(from, to, promotion);
     if (train) return trainMove(from, to, promotion);
-    if (document.body.classList.contains('work')) return false;
+    if (document.body.classList.contains('work') || document.body.classList.contains('lesson')) return false;
     if (busy || pending || viewFen || ended || game.turn() !== me) return false;
     const fenBefore = game.fen();
     const mv = game.move({ from, to, promotion: promotion || 'q' });
@@ -421,12 +422,101 @@
   }
 
   function setMode(m) {
-    if (m === 'work' && (busy || pending)) return;
+    if (m !== 'play' && (busy || pending)) return;
     document.body.classList.toggle('work', m === 'work');
-    $('tabPlay').setAttribute('aria-selected', m !== 'work'); $('tabWork').setAttribute('aria-selected', m === 'work');
+    document.body.classList.toggle('lesson', m === 'lesson');
+    $('tabPlay').setAttribute('aria-selected', m === 'play'); $('tabWork').setAttribute('aria-selected', m === 'work'); $('tabLesson').setAttribute('aria-selected', m === 'lesson');
+    if (m !== 'lesson') lesson = null;
+    if (m === 'lesson') { train = null; viewFen = null; selected = null; renderLessonList(); if (!lesson) openLesson(nextLessonIndex()); return; }
     if (m === 'work') { viewFen = null; selected = null; renderWork(); if (!train) { $('trainText').textContent = 'Choisis « Séance ciblée » ou un thème ci-dessous.'; $('trainNext').style.display = 'none'; } }
-    else { train = null; marks = { arrows: [], squares: [] }; selected = null; }
+    else if (m === 'play') { train = null; marks = { arrows: [], squares: [] }; selected = null; }
     renderAll(); renderChecklist();
+  }
+
+  // ---------- Leçons ----------
+  const lessonsDone = () => load('prof-echecs-lecons', {});
+  function nextLessonIndex() { const d = lessonsDone(); const i = LESSONS.findIndex(l => !d[l.id]); return i < 0 ? 0 : i; }
+  function renderLessonList() {
+    const d = lessonsDone();
+    $('lessonList').innerHTML = LESSONS.map((l, i) => `<button class="lesson-item${lesson && lesson.i === i ? ' cur' : ''}" data-i="${i}"><span class="num">${d[l.id] ? '✓' : i + 1}</span>${esc(l.title)}</button>`).join('');
+    $('lessonDone').textContent = `${Object.keys(d).filter(k => LESSONS.some(l => l.id === k)).length} leçon(s) terminée(s) sur ${LESSONS.length}`;
+  }
+  function openLesson(i) { lesson = { i, step: 0 }; showStep(); renderLessonList(); if (innerWidth < 860) $('board').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  function lastFen(L, k) { for (let j = k; j >= 0; j--) if (L.steps[j].fen) return L.steps[j].fen; return new Chess().fen(); }
+  function showStep() {
+    const L = LESSONS[lesson.i], st = L.steps[lesson.step];
+    lesson.fen = lastFen(L, lesson.step);
+    lesson.g = new Chess(lesson.fen); lesson.side = lesson.g.turn();
+    lesson.task = st.task || null; lesson.quiz = st.quiz || null; lesson.done = !lesson.task && !lesson.quiz; lesson.tries = 0;
+    selected = null;
+    marks = { arrows: (st.arrows || []).map(a => ({ a: [idx(a[0]), idx(a[1])], c: a[2] || 'hint' })), squares: [] };
+    $('lessonTitle').textContent = L.title;
+    $('lessonStep').textContent = `Étape ${lesson.step + 1} sur ${L.steps.length}`;
+    $('lessonText').innerHTML = st.text;
+    let q = '';
+    if (st.task) q = `<p class="ask"><b>À toi :</b> ${esc(st.task.prompt)}</p>`;
+    if (st.quiz) q = `<p class="ask"><b>Question :</b> ${esc(st.quiz.q)}</p><div class="choices">${st.quiz.choices.map((c, k) => `<button class="b choice" data-k="${k}">${esc(c)}</button>`).join('')}</div>`;
+    $('lessonTask').innerHTML = q;
+    $('lessonFb').textContent = ''; $('lessonFb').className = 'fb';
+    $('lessonPrev').disabled = lesson.step === 0;
+    updateNext();
+    renderBoard(); setStatus();
+  }
+  function updateNext() {
+    const L = LESSONS[lesson.i], last = lesson.step === L.steps.length - 1;
+    $('lessonNext').textContent = last ? 'Terminer la leçon' : (lesson.done ? 'Suivant' : 'Passer');
+    $('lessonNext').classList.toggle('main', lesson.done);
+  }
+  function feedback(ok, txt) { $('lessonFb').textContent = txt; $('lessonFb').className = 'fb ' + (ok ? 'ok' : 'no'); }
+  function lessonMove(from, to, promotion) {
+    if (!lesson.task || lesson.done) return false;
+    const fen = lesson.g.fen();
+    const mv = lesson.g.move({ from, to, promotion: promotion || 'q' });
+    if (!mv) return false;
+    selected = null;
+    const a = lesson.task.accept, san = fr(mv.san).replace(/[+#]/g, '');
+    let ok = false, why = '';
+    if (a === 'any') ok = true;
+    else if (a === 'mate') ok = lesson.g.in_checkmate();
+    else if (a === 'check') ok = lesson.g.in_check();
+    else if (typeof a === 'string' && a.startsWith('piece:')) ok = mv.piece === a.slice(6);
+    else if (a === 'best') { const an = Coach.analyzeMove(fen, mv.from + mv.to + (mv.promotion || ''), 3); ok = an.loss < 80; why = (an.notes.find(n => n.tone === 'bad') || {}).text || ''; }
+    else ok = a.includes(san);
+    renderBoard();
+    if (ok) {
+      lesson.done = true;
+      feedback(true, `Bravo, ${fr(mv.san)} ! ` + (a === 'mate' ? "C'est mat." : ''));
+      updateNext();
+    } else {
+      lesson.tries++;
+      setTimeout(() => { lesson.g.undo(); renderBoard(); }, 700);
+      let help = why || 'Ce n’est pas ce qui est demandé.';
+      if (lesson.tries >= 2 && Array.isArray(a)) help += ` Réponse possible : ${a[0]}.`;
+      else if (lesson.tries >= 2 && (a === 'best' || a === 'mate')) { const h = Coach.hint(fen); help += ` Réponse possible : ${h.san}.`; marks = { arrows: [{ a: [h.from, h.to], c: 'good' }], squares: [] }; }
+      feedback(false, `${fr(mv.san)} : pas tout à fait. ${help} Réessaie.`);
+    }
+    return true;
+  }
+  function lessonChoice(k) {
+    const qz = LESSONS[lesson.i].steps[lesson.step].quiz;
+    if (!qz || lesson.done) return;
+    if (k === qz.answer) { lesson.done = true; feedback(true, 'Exact ! ' + qz.why); updateNext(); document.querySelectorAll('.choice')[k].classList.add('main'); }
+    else feedback(false, 'Non, réfléchis encore. Indice : relis le texte au-dessus.');
+  }
+  function lessonNav(d) {
+    const L = LESSONS[lesson.i];
+    if (d > 0 && lesson.step === L.steps.length - 1) {
+      const done = lessonsDone(); done[L.id] = Date.now(); store('prof-echecs-lecons', done);
+      renderLessonList();
+      const nx = nextLessonIndex();
+      $('lessonText').innerHTML = `<b>Leçon terminée !</b> ` + (lessonsDone()[LESSONS[nx].id] ? 'Tu as fait toutes les leçons. Passe à « Travailler mes points faibles » pour t’entraîner.' : `Prochaine leçon : « ${esc(LESSONS[nx].title)} ».`);
+      $('lessonTask').innerHTML = `<div class="choices"><button class="b main" id="lessonGo" data-i="${nx}">${lessonsDone()[LESSONS[nx].id] ? 'Revoir la première leçon' : 'Commencer la leçon suivante'}</button></div>`;
+      $('lessonFb').textContent = ''; $('lessonNext').style.display = 'none'; $('lessonPrev').disabled = true;
+      return;
+    }
+    lesson.step = Math.max(0, Math.min(L.steps.length - 1, lesson.step + d));
+    $('lessonNext').style.display = '';
+    showStep();
   }
 
   // Compose une séance : positions perso dues + exercices générés sur les thèmes faibles
@@ -585,7 +675,7 @@
     if (selected && selected !== sq && (!(p && p.color === mine) || castleTap)) {
       attempt(selected, sq); return;
     }
-    const can = train ? !train.done : (!busy && !pending && !ended);
+    const can = lesson ? !!lesson.task && !lesson.done : train ? !train.done : (!busy && !pending && !ended);
     if (p && p.color === mine && g.turn() === mine && can) {
       const wasSel = selected === sq;
       selected = sq; renderBoard();
@@ -647,6 +737,11 @@
   $('resignBtn').onclick = resign;
   $('tabPlay').onclick = () => setMode('play');
   $('tabWork').onclick = () => setMode('work');
+  $('tabLesson').onclick = () => setMode('lesson');
+  $('lessonList').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) { $('lessonNext').style.display = ''; openLesson(+b.dataset.i); } });
+  $('lessonPrev').onclick = () => lessonNav(-1);
+  $('lessonNext').onclick = () => lessonNav(1);
+  $('lessonTask').addEventListener('click', e => { const c = e.target.closest('.choice'); if (c) lessonChoice(+c.dataset.k); const g = e.target.closest('#lessonGo'); if (g) { $('lessonNext').style.display = ''; openLesson(+g.dataset.i); } });
   $('sessionBtn').onclick = () => startSession('mix');
   $('workThemes').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b && !b.disabled) startSession(b.dataset.t); });
   $('trainNext').onclick = nextPuzzle;
