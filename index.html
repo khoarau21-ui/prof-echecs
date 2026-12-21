@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Partie avec le prof</title>
+<meta name="claude:search" content="Un échiquier jouable dans le navigateur contre un adversaire de niveau réglable, avec un prof qui commente chaque coup en français. Il signale les pièces en prise, les menaces adverses et les tactiques ratées, et propose des indices. Ambiance bois sombre, plateau beige et brun, comme un club d'échecs.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#231912">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Prof d'échecs">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;800&family=Inter:wght@400;600&family=Noto+Sans+Symbols+2&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#231912;--panel:#2f2219;--line:#4a372a;--ink:#f4eadb;--mute:#c7b39c;--light:#ecd7b4;--dark:#a8764e;--bad:#ff5a47;--good:#5fc77f;--tip:#f3b84b;--sel:#f6e27a}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1{font:800 clamp(30px,4.5vw,46px)/1.05 Archivo,Inter,sans-serif;margin:0}
+header{max-width:1240px;margin:0 auto;padding:22px 16px 10px;display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline}
+header p{margin:0;color:var(--mute)}
+main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:24px;align-items:start}
+@media(max-width:860px){main{grid-template-columns:minmax(0,1fr)}}
+.boardwrap{display:flex;gap:8px;max-width:662px}
+#evalbar{width:14px;border-radius:4px;background:#1a1a1a;position:relative;overflow:hidden;flex:none}
+#evalfill{position:absolute;left:0;right:0;bottom:0;background:#f4eadb;transition:height .3s}
+#evalbar.hide{display:none}
+.bcol{flex:1;max-width:640px}
+#board{position:relative;aspect-ratio:1;width:100%;max-width:min(640px,calc(100vh - 140px));border-radius:6px;overflow:hidden;box-shadow:0 14px 40px #0008;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
+#squares{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);width:100%;height:100%}
+.sq{position:relative;border:0;padding:0;margin:0;display:grid;place-items:center;cursor:pointer;font:inherit}
+.sq.l{background:var(--light)}.sq.d{background:var(--dark)}
+.sq.last::after{content:"";position:absolute;inset:0;background:#f6e27a66}
+.sq.sel::after{content:"";position:absolute;inset:0;background:#f6e27a99}
+.sq.danger::before{content:"";position:absolute;inset:6%;border-radius:50%;box-shadow:inset 0 0 0 4px var(--bad),0 0 14px var(--bad);z-index:1}
+.sq.chk{background:radial-gradient(circle,#ff5a47 0,#ff5a4700 70%),var(--dark)}
+.dot{position:absolute;width:30%;height:30%;border-radius:50%;background:#0003;z-index:2}
+.dot.cap{width:90%;height:90%;background:none;box-shadow:inset 0 0 0 5px #0003}
+.coord{position:absolute;font:600 11px Inter,sans-serif;opacity:.75;z-index:1}
+.coord.f{right:4px;bottom:2px}.coord.r{left:4px;top:2px}
+.sq.l .coord{color:var(--dark)}.sq.d .coord{color:var(--light)}
+.pc{font-family:"Noto Sans Symbols 2","Segoe UI Symbol","DejaVu Sans",serif;font-size:min(9vw,62px);line-height:1;position:relative;z-index:3;pointer-events:none}
+.pc.w{color:#fbf6ee;text-shadow:0 0 1px #2a1d14,0 0 1px #2a1d14,1px 1px 0 #2a1d14,-1px -1px 0 #2a1d14,1px -1px 0 #2a1d14,-1px 1px 0 #2a1d14,0 3px 4px #0005}
+.pc.b{color:#1d1714;text-shadow:0 0 1px #0000,0 2px 3px #0004}
+.drag{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-50%)}
+#arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
+.under{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-width:640px;align-items:center}
+button.b{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
+button.b:hover{border-color:var(--mute)}
+button.b.main{background:var(--tip);color:#231912;border-color:var(--tip)}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--sel);outline-offset:2px}
+#status{color:var(--mute);margin-left:auto;font-size:15px}
+#review{display:none;background:#f3b84b22;border:1px solid var(--tip);border-radius:8px;padding:8px 12px;margin-top:10px;max-width:640px;align-items:center;gap:10px;flex-wrap:wrap}
+#review.on{display:flex}
+aside{display:grid;gap:16px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.card h2{font:800 19px/1.2 Archivo,Inter,sans-serif;margin:0 0 10px}
+#feed{display:grid;gap:10px;max-height:360px;overflow-y:auto;padding-right:4px}
+.note{border-left:4px solid var(--mute);padding:6px 10px;background:#ffffff08;border-radius:0 6px 6px 0}
+.note b{display:block;font-size:14px}
+.note p{margin:2px 0 0;font-size:15px}
+.note.bad{border-color:var(--bad)}.note.bad b{color:var(--bad)}
+.note.good{border-color:var(--good)}.note.good b{color:var(--good)}
+.note.tip{border-color:var(--tip)}.note.tip b{color:var(--tip)}
+.note.warn{border-color:#ff9a47}.note.warn b{color:#ff9a47}
+.note.info{opacity:.85}.note.info b{color:var(--mute)}
+.note .mv{color:var(--mute);font-weight:400}
+.note button{margin-top:6px;font:600 13px Inter,sans-serif;background:none;border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:4px 10px;min-height:32px;cursor:pointer}
+#ask{display:none;border:2px solid var(--bad);background:#ff5a4718}
+#ask.on{display:block}
+#ask p{margin:0 0 10px}
+#ask .row{display:flex;flex-wrap:wrap;gap:8px}
+.chips{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.chip{background:#ffffff0a;border-radius:8px;padding:8px;text-align:center}
+.chip strong{display:block;font:800 26px/1.1 Archivo,Inter,sans-serif}
+.chip span{font-size:13px;color:var(--mute)}
+.chip.hot strong{color:var(--bad)}
+.small{font-size:14px;color:var(--mute);margin:8px 0 0}
+label.row{display:flex;align-items:center;gap:10px;min-height:40px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--tip)}
+input[type=range]{width:100%;accent-color:var(--tip)}
+select{font:16px Inter,sans-serif;min-height:44px;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:0 10px}
+.lvl{display:flex;justify-content:space-between;align-items:baseline}
+.lvl strong{font:800 24px Archivo,Inter,sans-serif;color:var(--tip)}
+.settings{display:grid;gap:6px}
+#moves{display:grid;grid-template-columns:2.5em 1fr 1fr;gap:2px 8px;font-size:15px;max-height:180px;overflow-y:auto}
+#moves span:nth-child(3n+1){color:var(--mute)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;text-align:center}
+.stats strong{display:block;font:800 24px Archivo,Inter,sans-serif}
+.stats span{font-size:13px;color:var(--mute)}
+#promo{position:absolute;inset:0;background:#000a;display:none;place-items:center;z-index:20}
+#promo.on{display:grid}
+#promo div{display:flex;gap:8px;background:var(--panel);padding:12px;border-radius:10px}
+#promo button{width:64px;height:64px;font-size:46px;background:var(--light);border:0;border-radius:8px;cursor:pointer}
+#report,#trainCard{display:none}#report.on,#trainCard.on{display:block}
+#report{border:2px solid var(--tip)}
+#trainCard{margin-top:12px;max-width:640px;border:2px solid var(--good)}
+#trainCard p{margin:0 0 10px}
+#report h3{font:800 16px Archivo,Inter,sans-serif;margin:16px 0 6px;color:var(--tip)}
+#report ul,#report ol{margin:0;padding-left:20px;display:grid;gap:6px}
+#report .big{font:800 34px/1.1 Archivo,Inter,sans-serif;margin:0 0 8px}
+.bar{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 3em;gap:8px;align-items:center;font-size:14px;margin:4px 0}
+.bar i{height:10px;background:#ffffff14;border-radius:5px;overflow:hidden;display:block}.bar b{display:block;height:100%;background:var(--good)}
+.bar em{font-style:normal;text-align:end}
+.key{border-left:3px solid var(--bad);padding:4px 10px;margin:6px 0}.key p{margin:0 0 6px;font-size:15px}
+button.b.sm{min-height:36px;font-size:14px;padding:0 12px}
+.drill{color:var(--mute);font-size:14px}
+.goal{background:#f3b84b22;border-radius:8px;padding:8px 12px;margin:14px 0 0;font-weight:600}
+.trend{display:flex;gap:6px;align-items:flex-end;height:80px;margin-top:6px}
+.trend div{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;font-size:12px;color:var(--mute)}
+.trend i{display:block;width:100%;background:var(--bad);border-radius:3px 3px 0 0;min-height:2px}
+#report .row,#trainCard .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
+button.b:disabled{opacity:.5;cursor:default}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Partie avec le prof</h1>
+  <p>Tu joues, l'adversaire répond, et le prof commente chaque coup.</p>
+</header>
+<main>
+  <section>
+    <div class="boardwrap">
+      <div id="evalbar" title="Évaluation"><div id="evalfill" style="height:50%"></div></div>
+      <div class="bcol">
+        <div id="board">
+          <div id="squares"></div>
+          <svg id="arrows" viewBox="0 0 8 8"></svg>
+          <div id="promo"><div id="promoBtns"></div></div>
+        </div>
+      </div>
+    </div>
+    <div class="card" id="trainCard">
+      <h2>Rejoue tes erreurs</h2>
+      <p id="trainText"></p>
+      <div class="row"><button class="b main" id="trainNext">Position suivante</button><button class="b" id="trainStop">Revenir à la partie</button></div>
+    </div>
+    <div id="review"><span id="reviewText">Tu revois une position passée.</span><button class="b" id="backBtn">Retour à la partie</button></div>
+    <div class="under">
+      <button class="b" id="undoBtn">Annuler mon coup</button>
+      <button class="b" id="hintBtn">Indice</button>
+      <button class="b main" id="newBtn">Nouvelle partie</button>
+      <button class="b" id="resignBtn">Abandonner et analyser</button>
+      <button class="b" id="bankBtn">Mes erreurs à revoir (0)</button>
+      <span id="status"></span>
+    </div>
+  </section>
+  <aside>
+    <div class="card" id="report"></div>
+    <div class="card" id="ask">
+      <h2>Attends, ce coup est une gaffe</h2>
+      <p>Avant que l'adversaire réponde : regarde ce qu'il pourrait faire après ton coup. Tu veux le reprendre ?</p>
+      <div class="row">
+        <button class="b main" id="retryBtn">Reprendre mon coup</button>
+        <button class="b" id="anywayBtn">Jouer quand même</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Le prof</h2>
+      <div id="feed"></div>
+    </div>
+    <div class="card">
+      <h2>Avant de jouer, vérifie</h2>
+      <div class="chips">
+        <div class="chip" id="cChecks"><strong>–</strong><span>échecs possibles</span></div>
+        <div class="chip" id="cCaps"><strong>–</strong><span>captures possibles</span></div>
+        <div class="chip" id="cThreats"><strong>–</strong><span>de tes pièces en danger</span></div>
+      </div>
+      <p class="small">Chaque coup : regarde d'abord les échecs, puis les captures, puis ce que menace l'adversaire.</p>
+    </div>
+    <div class="card settings">
+      <h2>Réglages</h2>
+      <div class="lvl"><label for="elo">Niveau de l'adversaire</label><strong id="eloOut">≈1300</strong></div>
+      <input type="range" id="elo" min="800" max="1800" step="100" value="1300">
+      <p class="small" style="margin:0">Estimation approximative, pas un vrai classement chess.com. Le réglage s'applique tout de suite.</p>
+      <label class="row" for="color">Je joue
+        <select id="color"><option value="w">les Blancs</option><option value="b">les Noirs</option><option value="r">au hasard</option></select>
+        <span class="small" style="margin:0">(nouvelle partie)</span></label>
+      <label class="row"><input type="checkbox" id="optCoach" checked> Commentaires du prof</label>
+      <label class="row"><input type="checkbox" id="optWarn" checked> Me prévenir avant une gaffe</label>
+      <label class="row"><input type="checkbox" id="optEval" checked> Barre d'évaluation</label>
+    </div>
+    <div class="card">
+      <h2>Bilan de la partie</h2>
+      <div class="stats">
+        <div><strong id="sGaffes">0</strong><span>gaffes</span></div>
+        <div><strong id="sErreurs">0</strong><span>erreurs</span></div>
+        <div><strong id="sRatees">0</strong><span>tactiques ratées</span></div>
+        <div><strong id="sEvitees">0</strong><span>gaffes évitées</span></div>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Coups</h2>
+      <div id="moves"></div>
+    </div>
+  </aside>
+</main>
+<script src="chess.js"></script>
+<script src="engine.js"></script>
+<script src="coach.js"></script>
+<script src="app.js"></script>
+<script>if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});</script>
+</body>
+</html>
