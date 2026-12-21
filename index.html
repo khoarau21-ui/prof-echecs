@@ -94,7 +94,15 @@ select{font:16px Inter,sans-serif;min-height:44px;background:var(--bg);color:var
 #promo.on{display:grid}
 #promo div{display:flex;gap:8px;background:var(--panel);padding:12px;border-radius:10px}
 #promo button{width:64px;height:64px;font-size:46px;background:var(--light);border:0;border-radius:8px;cursor:pointer}
-#report,#trainCard{display:none}#report.on,#trainCard.on{display:block}
+#report{display:none}#report.on{display:block}
+body.work #evalbar{visibility:hidden}
+body.work .gm{display:none!important}body:not(.work) .tm{display:none!important}
+.tabs{max-width:1240px;margin:0 auto;padding:4px 16px 8px;display:flex;gap:8px;flex-wrap:wrap}
+.tabs button{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:none;color:var(--ink);cursor:pointer}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.themes{display:flex;flex-wrap:wrap;gap:8px}.theme span{color:var(--tip);font-weight:400;margin-left:4px}
+#workCard h3{font:800 16px Archivo,Inter,sans-serif;margin:16px 0 8px;color:var(--tip)}
+#workCard .row{margin-top:12px}
 #report{border:2px solid var(--tip)}
 #trainCard{margin-top:12px;max-width:640px;border:2px solid var(--good)}
 #trainCard p{margin:0 0 10px}
@@ -121,6 +129,10 @@ button.b:disabled{opacity:.5;cursor:default}
   <h1>Partie avec le prof</h1>
   <p>Tu joues, l'adversaire répond, et le prof commente chaque coup.</p>
 </header>
+<nav class="tabs" role="tablist">
+  <button id="tabPlay" role="tab" aria-selected="true">Jouer avec le prof</button>
+  <button id="tabWork" role="tab" aria-selected="false">Travailler mes points faibles</button>
+</nav>
 <main>
   <section>
     <div class="boardwrap">
@@ -133,24 +145,31 @@ button.b:disabled{opacity:.5;cursor:default}
         </div>
       </div>
     </div>
-    <div class="card" id="trainCard">
-      <h2>Rejoue tes erreurs</h2>
+    <div class="card tm" id="trainCard">
+      <h2 id="trainCount">Entraînement</h2>
       <p id="trainText"></p>
-      <div class="row"><button class="b main" id="trainNext">Position suivante</button><button class="b" id="trainStop">Revenir à la partie</button></div>
+      <div class="row"><button class="b main" id="trainNext">Exercice suivant</button></div>
     </div>
     <div id="review"><span id="reviewText">Tu revois une position passée.</span><button class="b" id="backBtn">Retour à la partie</button></div>
     <div class="under">
-      <button class="b" id="undoBtn">Annuler mon coup</button>
+      <button class="b gm" id="undoBtn">Annuler mon coup</button>
       <button class="b" id="hintBtn">Indice</button>
-      <button class="b main" id="newBtn">Nouvelle partie</button>
-      <button class="b" id="resignBtn">Abandonner et analyser</button>
-      <button class="b" id="bankBtn">Mes erreurs à revoir (0)</button>
+      <button class="b main gm" id="newBtn">Nouvelle partie</button>
+      <button class="b gm" id="resignBtn">Abandonner et analyser</button>
       <span id="status"></span>
     </div>
   </section>
   <aside>
-    <div class="card" id="report"></div>
-    <div class="card" id="ask">
+    <div class="card tm" id="workCard">
+      <h2>Mes points faibles</h2>
+      <div id="workProfile"></div>
+      <div class="row"><button class="b main" id="sessionBtn">Séance ciblée (10 exercices)</button></div>
+      <h3>Ou travaille un thème</h3>
+      <div id="workThemes" class="themes"></div>
+      <p class="small">Les exercices viennent de tes propres parties (erreurs et indices) ou sont créés sur le thème choisi. Le pourcentage indique ta réussite du premier coup.</p>
+    </div>
+    <div class="card gm" id="report"></div>
+    <div class="card gm" id="ask">
       <h2>Attends, ce coup est une gaffe</h2>
       <p>Avant que l'adversaire réponde : regarde ce qu'il pourrait faire après ton coup. Tu veux le reprendre ?</p>
       <div class="row">
@@ -158,11 +177,11 @@ button.b:disabled{opacity:.5;cursor:default}
         <button class="b" id="anywayBtn">Jouer quand même</button>
       </div>
     </div>
-    <div class="card">
+    <div class="card gm">
       <h2>Le prof</h2>
       <div id="feed"></div>
     </div>
-    <div class="card">
+    <div class="card gm">
       <h2>Avant de jouer, vérifie</h2>
       <div class="chips">
         <div class="chip" id="cChecks"><strong>–</strong><span>échecs possibles</span></div>
@@ -171,7 +190,7 @@ button.b:disabled{opacity:.5;cursor:default}
       </div>
       <p class="small">Chaque coup : regarde d'abord les échecs, puis les captures, puis ce que menace l'adversaire.</p>
     </div>
-    <div class="card settings">
+    <div class="card settings gm">
       <h2>Réglages</h2>
       <div class="lvl"><label for="elo">Niveau de l'adversaire</label><strong id="eloOut">≈1300</strong></div>
       <input type="range" id="elo" min="800" max="1800" step="100" value="1300">
@@ -183,7 +202,7 @@ button.b:disabled{opacity:.5;cursor:default}
       <label class="row"><input type="checkbox" id="optWarn" checked> Me prévenir avant une gaffe</label>
       <label class="row"><input type="checkbox" id="optEval" checked> Barre d'évaluation</label>
     </div>
-    <div class="card">
+    <div class="card gm">
       <h2>Bilan de la partie</h2>
       <div class="stats">
         <div><strong id="sGaffes">0</strong><span>gaffes</span></div>
@@ -192,7 +211,7 @@ button.b:disabled{opacity:.5;cursor:default}
         <div><strong id="sEvitees">0</strong><span>gaffes évitées</span></div>
       </div>
     </div>
-    <div class="card">
+    <div class="card gm">
       <h2>Coups</h2>
       <div id="moves"></div>
     </div>

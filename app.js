@@ -13,8 +13,8 @@
   let marks = { arrows: [], squares: [] };
   let selected = null, busy = false, pending = null, hintStep = 0, viewFen = null, ended = false;
   let record = [], lastThreat = 0, result = null, train = null;
-  const cur = () => train ? train.g : game;
-  const side = () => train ? train.side : me;
+  const cur = () => (train && train.g) || game;
+  const side = () => (train && train.g) ? train.side : me;
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
   const store = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
 
@@ -109,7 +109,7 @@
   }
   function setStatus() {
     let t = '';
-    if (train) t = 'Entraînement sur tes erreurs';
+    if (train) t = '';
     else if (viewFen) t = 'Position passée';
     else if (game.in_checkmate()) t = game.turn() === me ? 'Échec et mat, tu as perdu' : 'Échec et mat, tu as gagné !';
     else if (game.in_draw() || game.in_stalemate()) t = 'Partie nulle';
@@ -128,7 +128,7 @@
     me = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
     feed = []; stats = { gaffes: 0, erreurs: 0, ratees: 0, evitees: 0 };
     marks = { arrows: [], squares: [] }; selected = null; pending = null; viewFen = null; ended = false; hintStep = 0; busy = false;
-    record = []; lastThreat = 0; result = null; train = null; $('report').classList.remove('on'); $('trainCard').classList.remove('on');
+    record = []; lastThreat = 0; result = null; train = null; $('report').classList.remove('on');
     say('tip', 'Nouvelle partie', `Tu joues les ${me === 'w' ? 'Blancs' : 'Noirs'} contre un adversaire d'environ ${settings.elo}. Avant chaque coup, pose-toi trois questions : quels échecs ? quelles captures ? que menace-t-il ?`);
     renderAll(); renderChecklist(); renderEval();
     if (game.turn() !== me) botTurn();
@@ -136,6 +136,7 @@
 
   function tryMove(from, to, promotion) {
     if (train) return trainMove(from, to, promotion);
+    if (document.body.classList.contains('work')) return false;
     if (busy || pending || viewFen || ended || game.turn() !== me) return false;
     const fenBefore = game.fen();
     const mv = game.move({ from, to, promotion: promotion || 'q' });
@@ -257,7 +258,11 @@
     if (train) { trainHint(); return; }
     if (busy || pending || viewFen || ended || game.turn() !== me) return;
     const h = Coach.hint(game.fen());
-    if (hintStep === 0) { say('tip', 'Indice', h.text); hintStep = 1; }
+    if (hintStep === 0) {
+      say('tip', 'Indice', h.text + ' (position sauvegardée dans « Mes indices » pour la retravailler)'); hintStep = 1;
+      stats.indices = (stats.indices || 0) + 1;
+      addToBank({ fen: game.fen(), best: h.san, played: '', label: 'coup ' + game.fen().split(' ')[5], cat: 'indice' });
+    }
     else { say('tip', 'Indice', `Le coup que je jouerais : ${h.san}.`); marks = { arrows: [{ a: [h.from, h.to], c: 'hint' }], squares: [] }; hintStep = 2; renderBoard(); }
     snapshot();
   }
@@ -291,12 +296,10 @@
     const rep = buildReport();
     // historique
     const hist = load('prof-echecs-historique', []);
-    hist.push({ d: new Date().toLocaleDateString('fr-FR'), elo: settings.elo, res: result, gaffes: stats.gaffes, erreurs: stats.erreurs, ratees: rep.missedCount, solid: rep.solidPct, n: record.length });
+    hist.push({ d: new Date().toLocaleDateString('fr-FR'), elo: settings.elo, res: result, gaffes: stats.gaffes, erreurs: stats.erreurs, ratees: rep.missedCount, solid: rep.solidPct, n: record.length, cats: Object.fromEntries(rep.weak.map(w => [w.c, w.k])), indices: stats.indices || 0 });
     store('prof-echecs-historique', hist.slice(-30));
     // banque d'erreurs
-    const bank = load('prof-echecs-erreurs', []);
-    record.filter(r => r.loss >= 100).forEach(r => { if (!bank.some(b => b.fen === r.fenBefore)) bank.push({ fen: r.fenBefore, best: r.bestSan, played: r.san, label: r.label, cat: r.cat || MISSED[r.missed] || 'autre', solved: 0, d: Date.now() }); });
-    store('prof-echecs-erreurs', bank.slice(-60));
+    record.filter(r => r.loss >= 100).forEach(r => addToBank({ fen: r.fenBefore, best: r.bestSan, played: r.san, label: r.label, cat: (r.threatened && (r.cat === 'prise' || r.cat === 'echange_perdant')) ? 'menace_ignoree' : (r.cat || MISSED[r.missed] || 'autre') }));
     renderBankBtn();
     renderReport(buildReport());
   }
@@ -334,6 +337,7 @@
     if (developed >= 3 && mine.length >= 10) goods.push(`Bon développement : ${developed} pièces mineures sorties dans les 10 premiers coups.`);
     if (stats.evitees) goods.push(`Tu as repris ${stats.evitees} gaffe(s) quand le prof t'a arrêté : c'est le bon réflexe, il faut maintenant le faire sans lui.`);
     if (!bad.length && n >= 10) goods.push('Aucune erreur grave de toute la partie. Excellent !');
+    if (stats.indices) goods.push(`Tu as demandé ${stats.indices} indice(s) : ces positions sont dans « Mes indices », à refaire sans aide dans le mode Travailler.`);
 
     const weak = [];
     Object.entries(counts).sort((a, b) => b[1] - a[1]).forEach(([c, k]) => weak.push({ c, k, ex: bad.filter(r => (r.cat === c) || (MISSED[r.missed] === c) || (c === 'menace_ignoree' && r.threatened && (r.cat === 'prise' || r.cat === 'echange_perdant'))).slice(0, 3) }));
@@ -364,7 +368,7 @@
       <h3>Comment t'améliorer</h3><ol>${r.prios.map(p => `<li><strong>${esc(p.title)}</strong>. ${esc(p.fix)}<br><span class="drill">Exercice : ${esc(p.drill.charAt(0).toLowerCase() + p.drill.slice(1))}</span></li>`).join('')}</ol>
       <p class="goal">Objectif pour la prochaine partie : ${esc(r.prios[0].title === 'Monter de niveau' ? 'garder zéro gaffe à ' + (settings.elo + 100) : 'zéro « ' + r.prios[0].title.toLowerCase() + ' »')}.</p>
       ${hist.length > 1 ? `<h3>Ta progression (dernières parties)</h3><div class="trend">${hist.map(h => `<div title="${esc(h.d)}"><i style="height:${Math.round(100 * (h.gaffes + h.erreurs) / maxG)}%"></i><span>${h.gaffes + h.erreurs}</span></div>`).join('')}</div><p class="small">Nombre de gaffes et erreurs par partie, la plus récente à droite. Le but : que les barres baissent.</p>` : ''}
-      <div class="row"><button class="b main" id="trainBtn2">Rejouer mes erreurs</button><button class="b" id="newBtn2">Nouvelle partie</button></div>`;
+      <div class="row"><button class="b main" id="trainBtn2">Travailler mes points faibles</button><button class="b" id="newBtn2">Nouvelle partie</button></div>`;
     $('report').classList.add('on');
     if (innerWidth < 860) $('report').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
@@ -376,45 +380,142 @@
     finishGame(); renderAll(); renderChecklist();
   }
 
-  // ---------- Rejoue tes erreurs ----------
-  function renderBankBtn() {
-    const n = load('prof-echecs-erreurs', []).length;
-    $('bankBtn').textContent = `Mes erreurs à revoir (${n})`;
-    $('bankBtn').disabled = !n;
+  // ---------- Mode « Travailler mes points faibles » ----------
+  const THEMES = {
+    gain: { label: 'Pièce gratuite', ask: 'Une pièce adverse est mal défendue. Trouve-la et prends-la.' },
+    fourchette: { label: 'Fourchette', ask: 'Tu peux attaquer deux cibles à la fois. Trouve le coup.' },
+    mat: { label: 'Mat', ask: 'Il y a un mat en 1 ou 2 coups. Commence par regarder les échecs.' },
+    defense: { label: 'Défense', ask: 'Une de tes pièces est en danger. Trouve un coup qui ne perd rien.' },
+    menace: { label: 'Voir la menace', ask: "L'adversaire prépare quelque chose. Trouve sa menace, puis le coup qui la pare." },
+    erreurs: { label: 'Mes erreurs', ask: '' },
+    indices: { label: 'Mes indices', ask: '' }
+  };
+  // quel thème travailler pour chaque type d'erreur
+  const CAT2THEME = { prise: 'defense', echange_perdant: 'defense', menace_ignoree: 'menace', echec_subi: 'menace', autre: 'defense', fourchette_subie: 'menace', mat_subi: 'menace', gain_rate: 'gain', tactique_ratee: 'fourchette', indice: 'indices' };
+
+  function bankItems() { return load('prof-echecs-erreurs', []); }
+  function themeStats() { return load('prof-echecs-themes', {}); }
+
+  // Profil : erreurs des 10 dernières parties + positions en attente
+  function weakProfile() {
+    const hist = load('prof-echecs-historique', []).slice(-10);
+    const score = {};
+    hist.forEach(h => Object.entries(h.cats || {}).forEach(([c, k]) => { const t = CAT2THEME[c] || 'defense'; if (t !== 'indices') score[t] = (score[t] || 0) + k; }));
+    bankItems().forEach(b => { const t = CAT2THEME[b.cat] || 'defense'; if (t !== 'indices') score[t] = (score[t] || 0) + 0.5; });
+    const ts = themeStats();
+    Object.entries(ts).forEach(([t, v]) => { if (v.n >= 3 && v.ok / v.n < 0.5) score[t] = (score[t] || 0) + 1; });
+    return Object.entries(score).sort((a, b) => b[1] - a[1]);
   }
-  function startTraining() {
-    const bank = load('prof-echecs-erreurs', []);
-    if (!bank.length || busy || pending) return;
-    // les plus anciennes et les moins réussies d'abord
-    const list = bank.slice().sort((a, b) => a.solved - b.solved || a.d - b.d).slice(0, 10);
-    train = { list, i: 0, ok: 0 };
-    viewFen = null; selected = null;
-    $('trainCard').classList.add('on');
+
+  function renderWork() {
+    const prof = weakProfile(), ts = themeStats(), bank = bankItems();
+    const nErr = bank.filter(b => b.cat !== 'indice').length, nInd = bank.filter(b => b.cat === 'indice').length;
+    const games = load('prof-echecs-historique', []).length;
+    const max = Math.max(1, ...prof.map(p => p[1]));
+    $('workProfile').innerHTML = prof.length
+      ? prof.slice(0, 4).map(([t, v]) => `<div class="bar"><span>${esc(THEMES[t].label)}</span><i><b style="width:${Math.round(100 * v / max)}%;background:var(--bad)"></b></i><em>${Math.round(v)}</em></div>`).join('') + `<p class="small">D'après tes ${Math.min(games, 10)} dernière(s) partie(s) et tes positions à revoir. Plus la barre est longue, plus c'est à travailler.</p>`
+      : `<p class="small">Pas encore assez de parties analysées. Joue une partie en mode « Jouer avec le prof » : je repérerai tes points faibles. En attendant, une séance mélange tous les thèmes.</p>`;
+    $('workThemes').innerHTML = ['gain', 'fourchette', 'mat', 'defense', 'menace'].map(t => {
+      const v = ts[t]; return `<button class="b theme" data-t="${t}">${esc(THEMES[t].label)}${v && v.n ? ` <span>${Math.round(100 * v.ok / v.n)} %</span>` : ''}</button>`;
+    }).join('') + `<button class="b theme" data-t="erreurs" ${nErr ? '' : 'disabled'}>Mes erreurs <span>${nErr}</span></button><button class="b theme" data-t="indices" ${nInd ? '' : 'disabled'}>Mes indices <span>${nInd}</span></button>`;
+  }
+
+  function setMode(m) {
+    if (m === 'work' && (busy || pending)) return;
+    document.body.classList.toggle('work', m === 'work');
+    $('tabPlay').setAttribute('aria-selected', m !== 'work'); $('tabWork').setAttribute('aria-selected', m === 'work');
+    if (m === 'work') { viewFen = null; selected = null; renderWork(); if (!train) { $('trainText').textContent = 'Choisis « Séance ciblée » ou un thème ci-dessous.'; $('trainNext').style.display = 'none'; } }
+    else { train = null; marks = { arrows: [], squares: [] }; selected = null; }
+    renderAll(); renderChecklist();
+  }
+
+  // Compose une séance : positions perso dues + exercices générés sur les thèmes faibles
+  function startSession(kind) {
+    const bank = bankItems().slice().sort((a, b) => a.solved - b.solved || a.d - b.d);
+    let items = [];
+    if (kind === 'erreurs') items = bank.filter(b => b.cat !== 'indice').slice(0, 10).map(pz => ({ src: 'bank', pz }));
+    else if (kind === 'indices') items = bank.filter(b => b.cat === 'indice').slice(0, 10).map(pz => ({ src: 'bank', pz }));
+    else if (THEMES[kind]) items = Array.from({ length: 6 }, () => ({ src: 'gen', theme: kind }));
+    else {
+      items = bank.slice(0, 4).map(pz => ({ src: 'bank', pz }));
+      const prof = weakProfile().map(p => p[0]);
+      const order = prof.length ? prof : ['gain', 'defense', 'fourchette', 'mat', 'menace'];
+      const weights = [3, 2, 1, 1, 1];
+      order.forEach((t, i) => { for (let k = 0; k < (weights[i] || 1) && items.length < 10; k++) items.push({ src: 'gen', theme: t }); });
+      ['gain', 'defense', 'mat', 'fourchette'].forEach(t => { if (items.length < 10) items.push({ src: 'gen', theme: t }); });
+      // mélange léger pour ne pas enchaîner le même thème
+      items = items.slice(0, Math.min(4, items.length)).concat(items.slice(4).sort(() => Math.random() - 0.5));
+    }
+    if (!items.length) return;
+    train = { items, i: 0, ok: 0, kind, results: {} };
+    pregen = {};
     loadPuzzle();
     if (innerWidth < 860) $('board').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
+
+  // génération en tâche de fond, par petits pas pour ne pas bloquer l'écran
+  let pregen = {}, genJob = 0;
+  function generate(theme, cb) {
+    if (pregen[theme] && pregen[theme].length) { cb(pregen[theme].shift()); return; }
+    const step = Coach.makeGen(theme), job = ++genJob, t0 = Date.now();
+    const tick = () => {
+      if (job !== genJob && cb !== null) { /* une nouvelle demande a pris la main */ }
+      const end = performance.now() + 25;
+      let r = null;
+      while (!r && performance.now() < end) r = step();
+      if (r) cb(r);
+      else if (Date.now() - t0 > 25000 && theme !== 'gain') generate('gain', cb);
+      else setTimeout(tick, 0);
+    };
+    tick();
+  }
+  function pregenerateNext() {
+    const nx = train && train.items[train.i + 1];
+    if (!nx || nx.src !== 'gen' || (pregen[nx.theme] && pregen[nx.theme].length)) return;
+    const step = Coach.makeGen(nx.theme);
+    const tick = () => { if (!train) return; const end = performance.now() + 12; let r = null; while (!r && performance.now() < end) r = step(); if (r) (pregen[nx.theme] = pregen[nx.theme] || []).push(r); else setTimeout(tick, 30); };
+    setTimeout(tick, 400);
+  }
+
   function loadPuzzle() {
-    const pz = train.list[train.i];
-    train.g = new Chess(pz.fen); train.side = train.g.turn(); train.tries = 0; train.done = false; train.hint = 0;
-    marks = { arrows: [], squares: [] };
-    $('trainText').textContent = `Position ${train.i + 1} sur ${train.list.length}, tirée de ta partie (${pz.label}). Tu avais joué ${pz.played} (${(CATS[pz.cat] || CATS.autre).label.toLowerCase()}). Trouve mieux, tu joues les ${train.side === 'w' ? 'Blancs' : 'Noirs'}.`;
+    const it = train.items[train.i];
+    marks = { arrows: [], squares: [] }; selected = null;
     $('trainNext').style.display = 'none';
+    $('trainCount').textContent = `Exercice ${train.i + 1} sur ${train.items.length}`;
+    if (it.src === 'bank') { showPuzzle({ fen: it.pz.fen, theme: CAT2THEME[it.pz.cat] || 'defense', bank: it.pz }); return; }
+    train.g = null; train.done = true;
+    $('trainText').textContent = `Je prépare un exercice « ${THEMES[it.theme].label} »…`;
+    renderBoard();
+    generate(it.theme, r => { if (train && train.items[train.i] === it) showPuzzle({ fen: r.fen, theme: r.theme }); });
+  }
+  function showPuzzle(pz) {
+    train.pz = pz;
+    train.g = new Chess(pz.fen); train.side = train.g.turn(); train.tries = 0; train.done = false; train.hint = 0;
+    const col = train.side === 'w' ? 'Blancs' : 'Noirs';
+    let txt;
+    if (pz.bank && pz.bank.cat === 'indice') txt = `Position où tu avais demandé un indice (${pz.bank.label}). Trouve le bon coup sans aide. Tu joues les ${col}.`;
+    else if (pz.bank) txt = `Position tirée de ta partie (${pz.bank.label}). Tu avais joué ${pz.bank.played} (${(CATS[pz.bank.cat] || CATS.autre).label.toLowerCase()}). Trouve mieux. Tu joues les ${col}.`;
+    else txt = `${THEMES[pz.theme].label}. ${THEMES[pz.theme].ask} Tu joues les ${col}.`;
+    $('trainText').textContent = txt;
     renderBoard(); setStatus();
+    pregenerateNext();
   }
   function trainMove(from, to, promotion) {
-    if (train.done) return false;
+    if (!train.g || train.done) return false;
     const fen = train.g.fen();
     const mv = train.g.move({ from, to, promotion: promotion || 'q' });
     if (!mv) return false;
     selected = null; renderBoard();
     setTimeout(() => {
       const an = Coach.analyzeMove(fen, mv.from + mv.to + (mv.promotion || ''), 3);
-      const pz = train.list[train.i];
-      if (an.loss < 50) {
-        train.done = true; train.ok++;
+      const pz = train.pz, limit = pz.theme === 'defense' || pz.theme === 'menace' ? 80 : 50;
+      if (an.loss < limit) {
+        train.done = true;
+        const first = train.tries === 0;
+        if (first) train.ok++;
         const why = (an.notes.find(n => n.tone === 'good') || {}).text || '';
         $('trainText').textContent = `Bravo, ${fr(mv.san)} est juste ! ${why}`;
-        bump(pz.fen, train.tries === 0 ? 1 : 0);
+        recordResult(pz, first);
         $('trainNext').style.display = '';
       } else {
         train.tries++;
@@ -424,8 +525,9 @@
           train.done = true;
           const sc = Coach.hint(fen);
           marks = { arrows: [{ a: [sc.from, sc.to], c: 'good' }], squares: [] };
-          $('trainText').textContent = `Pas encore. ${badTxt} La solution était ${sc.san}. Cette position reviendra plus tard.`;
-          bump(pz.fen, 0);
+          $('trainText').textContent = `Pas encore. ${badTxt} La solution était ${sc.san}.` + (pz.bank ? ' Cette position reviendra plus tard.' : ' Je la garde dans « Mes erreurs » pour la revoir.');
+          if (!pz.bank) addToBank({ fen, best: sc.san, played: fr(mv.san), label: 'exercice ' + THEMES[pz.theme].label.toLowerCase(), cat: Object.keys(CAT2THEME).find(c => CAT2THEME[c] === pz.theme) || 'autre' });
+          recordResult(pz, false); renderWork();
           $('trainNext').style.display = '';
         } else $('trainText').textContent = `Pas tout à fait (${fr(mv.san)}). ${badTxt} Essaie encore.`;
       }
@@ -433,30 +535,43 @@
     }, 30);
     return true;
   }
+  function recordResult(pz, ok) {
+    const ts = themeStats(); const t = pz.theme;
+    ts[t] = ts[t] || { ok: 0, n: 0 }; ts[t].n++; if (ok) ts[t].ok++;
+    store('prof-echecs-themes', ts);
+    const r = train.results[t] = train.results[t] || { ok: 0, n: 0 }; r.n++; if (ok) r.ok++;
+    if (pz.bank) bump(pz.bank.fen, ok ? 1 : 0);
+  }
+  function addToBank(item) {
+    const bank = bankItems();
+    if (bank.some(b => b.fen === item.fen)) return;
+    bank.push(Object.assign({ solved: 0, d: Date.now() }, item));
+    store('prof-echecs-erreurs', bank.slice(-100));
+  }
   function bump(fen, inc) {
-    let bank = load('prof-echecs-erreurs', []);
+    let bank = bankItems();
     bank = bank.map(b => b.fen === fen ? Object.assign(b, { solved: b.solved + inc, d: Date.now() }) : b).filter(b => b.solved < 2);
-    store('prof-echecs-erreurs', bank); renderBankBtn();
+    store('prof-echecs-erreurs', bank);
   }
   function trainHint() {
-    if (train.done) return;
+    if (!train || !train.g || train.done) return;
     const h = Coach.hint(train.g.fen());
     if (!train.hint) { $('trainText').textContent = h.text; train.hint = 1; }
     else { marks = { arrows: [{ a: [h.from, h.to], c: 'hint' }], squares: [] }; renderBoard(); }
   }
   function nextPuzzle() {
+    if (!train) return;
     train.i++;
-    if (train.i >= train.list.length) {
-      $('trainText').textContent = `Séance finie : ${train.ok} sur ${train.list.length} trouvées du premier coup ou presque. Une position réussie deux fois du premier coup sort de la liste.`;
-      $('trainNext').style.display = 'none'; train.done = true; return;
+    if (train.i >= train.items.length) {
+      const res = Object.entries(train.results).map(([t, r]) => `${THEMES[t].label} ${r.ok}/${r.n}`).join(', ');
+      $('trainText').textContent = `Séance finie : ${train.ok} sur ${train.items.length} trouvés du premier coup (${res}). Une position perso réussie deux fois du premier coup sort de ta liste.`;
+      $('trainCount').textContent = 'Séance terminée';
+      $('trainNext').style.display = 'none'; train.done = true; renderWork(); return;
     }
     loadPuzzle();
   }
-  function stopTraining() {
-    train = null; marks = { arrows: [], squares: [] }; selected = null;
-    $('trainCard').classList.remove('on');
-    renderAll(); renderChecklist();
-  }
+  function renderBankBtn() { if (document.body.classList.contains('work')) renderWork(); }
+  function startTraining() { setMode('work'); startSession('erreurs'); }
 
   // ---------- Saisie : clic ou glisser ----------
   let drag = null;
@@ -530,12 +645,14 @@
   $('anywayBtn').onclick = anyway;
   $('backBtn').onclick = back;
   $('resignBtn').onclick = resign;
-  $('bankBtn').onclick = startTraining;
+  $('tabPlay').onclick = () => setMode('play');
+  $('tabWork').onclick = () => setMode('work');
+  $('sessionBtn').onclick = () => startSession('mix');
+  $('workThemes').addEventListener('click', e => { const b = e.target.closest('button[data-t]'); if (b && !b.disabled) startSession(b.dataset.t); });
   $('trainNext').onclick = nextPuzzle;
-  $('trainStop').onclick = stopTraining;
   $('report').addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b) return;
-    if (b.id === 'trainBtn2') startTraining();
+    if (b.id === 'trainBtn2') { setMode('work'); startSession('mix'); }
     else if (b.id === 'newBtn2') newGame();
     else if (b.dataset.fen) { const k = record[+b.dataset.k]; viewFen = b.dataset.fen; marks = { arrows: (k && k.arrows || []).filter(a => a.c === 'good'), squares: [] }; $('reviewText').textContent = `Position avant ${b.dataset.lab}. La flèche verte montre le bon coup.`; renderBoard(); setStatus(); $('board').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
   });

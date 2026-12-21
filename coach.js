@@ -294,6 +294,61 @@ var Coach = (function () {
     return rs.length ? cap1(joinR(rs.slice(0, 3))) + '.' : 'Coup d\'attente : il améliore un peu sa position.';
   }
 
+  // ---------- Générateur d'exercices par thème ----------
+  // Joue des parties rapides entre deux bots faibles et s'arrête sur une position qui illustre le thème.
+  function detect(fen, theme, lastWasCapture) {
+    var pos = E.fromFEN(fen), me = pos.side;
+    if (E.inCheck(pos, me)) return null;
+    var sc = E.rootScores(pos, 2, 3000);
+    if (sc.length < 3) return null;
+    var b = sc[0], gap = b.s - sc[1].s;
+    var mate = isMate(b.s) && b.s > 0;
+    if (theme === 'mat') return mate && mateIn(b.s) <= 2 ? { best: b.m } : null;
+    if (mate) return null;
+    if (theme === 'gain') {
+      if (lastWasCapture || gap < 200 || !b.m.cap) return null;
+      return hanging(pos, -me).some(function (h) { return h.sq === b.m.t; }) ? { best: b.m } : null;
+    }
+    if (theme === 'fourchette') {
+      if (gap < 150 || b.m.cap) return null;
+      var u = E.make(pos, b.m); var f = forkTargets(pos, b.m); E.unmake(pos, b.m, u);
+      return f ? { best: b.m } : null;
+    }
+    if (theme === 'defense') {
+      var hs = hanging(pos, me).filter(function (h) { return VAL[Math.abs(h.t)] >= 300; });
+      if (!hs.length || lastWasCapture) return null;
+      var losing = sc.filter(function (x) { return b.s - x.s >= 200; }).length;
+      return losing / sc.length >= 0.6 ? { best: b.m } : null;
+    }
+    if (theme === 'menace') {
+      if (hanging(pos, me).length) return null;
+      var np = nullPos(pos), base = E.evaluate(np), t = E.rootScores(np, 2, 3000)[0];
+      if (!t || t.s - base < 250) return null;
+      var losing2 = sc.filter(function (x) { return b.s - x.s >= 200; }).length;
+      return losing2 / sc.length >= 0.4 ? { best: b.m, threat: t.m } : null;
+    }
+    return null;
+  }
+  function makeGen(theme) {
+    var c = null, k = 0, games = 0;
+    return function step() {
+      if (!c || c.game_over() || k > 80) { c = new Chess(); k = 0; games++; }
+      var fen = c.fen();
+      if (k >= 8) {
+        var h = c.history({ verbose: true }), last = h[h.length - 1];
+        var d = detect(fen, theme, last && /c|e/.test(last.flags));
+        if (d) {
+          var pos = E.fromFEN(fen);
+          var check = E.rootScores(pos, 3, 3000);
+          if (check.length && uci(check[0].m) === uci(d.best)) return { fen: fen, theme: theme, best: sanOf(fen, d.best), bestUci: uci(d.best), games: games };
+        }
+      }
+      var m = botMove(fen, 900 + Math.floor(Math.random() * 400));
+      c.move(E.moveInfo(m)); k++;
+      return null;
+    };
+  }
+
   // Vérification anti-gaffe : échecs, captures, menaces
   function checklist(fen) {
     var pos = E.fromFEN(fen), me = pos.side, ms = E.legal(pos), checks = 0, caps = 0;
@@ -347,6 +402,6 @@ var Coach = (function () {
     return s * pos.side;
   }
 
-  return { botWhy: botWhy, analyzeMove: analyzeMove, threats: threats, checklist: checklist, hint: hint, botMove: botMove, hanging: hanging, evalWhite: evalWhite, uci: uci };
+  return { makeGen: makeGen, botWhy: botWhy, analyzeMove: analyzeMove, threats: threats, checklist: checklist, hint: hint, botMove: botMove, hanging: hanging, evalWhite: evalWhite, uci: uci };
 })();
 if (typeof module !== 'undefined') module.exports = Coach;
