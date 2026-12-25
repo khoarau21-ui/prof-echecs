@@ -12,7 +12,7 @@
   let stats = { gaffes: 0, erreurs: 0, ratees: 0, evitees: 0 };
   let marks = { arrows: [], squares: [] };
   let selected = null, busy = false, pending = null, hintStep = 0, viewFen = null, ended = false;
-  let record = [], lastThreat = 0, result = null, train = null, lesson = null;
+  let record = [], lastThreat = 0, result = null, train = null, lesson = null, bubbleFrom = 0;
   const cur = () => (lesson && lesson.g) || (train && train.g) || game;
   const side = () => (lesson && lesson.g) ? lesson.side : (train && train.g) ? train.side : me;
   const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k) || 'null') || d; } catch (e) { return d; } };
@@ -71,7 +71,11 @@
     }
     $('arrows').innerHTML = s;
   }
+  function noteHtml(n, i) {
+    return `<div class="note ${n.tone}"><b>${esc(n.title)}${n.mv ? ` <span class="mv">· ${esc(n.mv)}</span>` : ''}</b><p>${esc(n.text)}</p>${n.fen ? `<button data-i="${i}">Voir sur l'échiquier</button>` : ''}</div>`;
+  }
   function renderFeed() {
+    $('bubbleNotes').innerHTML = feed.slice(bubbleFrom).map((n, k) => noteHtml(n, bubbleFrom + k)).join('');
     const f = $('feed');
     f.innerHTML = feed.map((n, i) => `<div class="note ${n.tone}"><b>${esc(n.title)}${n.mv ? ` <span class="mv">· ${esc(n.mv)}</span>` : ''}</b><p>${esc(n.text)}</p>${n.fen ? `<button data-i="${i}">Voir sur l'échiquier</button>` : ''}</div>`).join('');
     f.scrollTop = f.scrollHeight;
@@ -115,8 +119,13 @@
     else if (game.in_draw() || game.in_stalemate()) t = 'Partie nulle';
     else if (pending) t = 'Ton coup attend ta décision';
     else if (busy) t = "L'adversaire réfléchit…";
-    else t = game.turn() === me ? 'À toi de jouer' : '';
-    $('status').textContent = t;
+    else t = game.turn() === me ? (game.history().length ? 'À toi de jouer' : 'À toi de jouer : touche une pièce, puis sa case d’arrivée') : '';
+    $('status').textContent = t || ' ';
+    const inGame = !ended && record.length > 0;
+    $('resignBtn').disabled = !inGame || busy || !!pending;
+    $('undoBtn').disabled = busy || !!pending || game.history().length < (me === 'w' ? 1 : 2) || !!viewFen;
+    $('hintBtn').disabled = !train && (busy || !!pending || ended || game.turn() !== me);
+    document.body.classList.toggle('nosession', !train);
     $('review').classList.toggle('on', !!viewFen);
     $('ask').classList.toggle('on', !!pending);
   }
@@ -128,7 +137,7 @@
     me = settings.color === 'r' ? (Math.random() < 0.5 ? 'w' : 'b') : settings.color;
     feed = []; stats = { gaffes: 0, erreurs: 0, ratees: 0, evitees: 0 };
     marks = { arrows: [], squares: [] }; selected = null; pending = null; viewFen = null; ended = false; hintStep = 0; busy = false;
-    record = []; lastThreat = 0; result = null; train = null; $('report').classList.remove('on');
+    record = []; lastThreat = 0; result = null; train = null; bubbleFrom = 0; $('report').classList.remove('on');
     say('tip', 'Nouvelle partie', `Tu joues les ${me === 'w' ? 'Blancs' : 'Noirs'} contre un adversaire d'environ ${settings.elo}. Avant chaque coup, pose-toi trois questions : quels échecs ? quelles captures ? que menace-t-il ?`);
     renderAll(); renderChecklist(); renderEval();
     if (game.turn() !== me) botTurn();
@@ -144,7 +153,7 @@
     if (!mv) return false;
     selected = null; hintStep = 0;
     marks = { arrows: [], squares: [] };
-    busy = true;
+    busy = true; bubbleFrom = feed.length;
     renderAll();
     setTimeout(() => afterPlayerMove(fenBefore, mv), 30);
     return true;
@@ -275,6 +284,7 @@
     marks = { arrows: n.arrows || [], squares: n.squares || [] };
     $('reviewText').textContent = n.mv ? `Position au coup ${n.mv}.` : 'Position passée.';
     renderBoard(); setStatus();
+    if (innerWidth < 860) $('board').scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
   function back() { viewFen = null; marks = { arrows: [], squares: [] }; renderBoard(); setStatus(); }
 
@@ -728,7 +738,31 @@
   }
 
   // ---------- Contrôles ----------
-  $('newBtn').onclick = newGame;
+  const openSheet = id => { $(id).classList.add('on'); };
+  const closeSheet = id => { $(id).classList.remove('on'); };
+  $('newBtn').onclick = () => { if (!busy) openSheet('newSheet'); };
+  $('startBtn').onclick = () => { closeSheet('newSheet'); newGame(); };
+  $('closeSheet').onclick = () => closeSheet('newSheet');
+  $('newSheet').addEventListener('click', e => { if (e.target.id === 'newSheet') closeSheet('newSheet'); });
+  $('trainStop').onclick = () => { train = null; marks = { arrows: [], squares: [] }; renderWork(); renderAll(); };
+  // Guide de premier lancement
+  const GUIDE = [
+    ['Bienvenue !', "Cette appli t'aide à progresser aux échecs avec un prof qui t'explique tout en français. Elle a trois parties, accessibles en bas de l'écran sur téléphone."],
+    ['Jouer', "Tu joues contre un adversaire au niveau réglable. Pour bouger une pièce : touche-la, puis touche sa case d'arrivée (ou fais-la glisser). Après chaque coup, le prof te dit, juste sous l'échiquier, pourquoi c'était bon ou mauvais. S'il voit une gaffe, il t'arrête avant que l'adversaire réponde. À la fin, tu reçois une analyse complète."],
+    ["S'entraîner", "Tes erreurs et les positions où tu as demandé un indice sont gardées. Ici, tu les refais, avec des exercices sur tes points faibles : pièces en prise, fourchettes, mats, menaces…"],
+    ['Leçons', 'Des cours courts pour les bases : la notation (dxc6, Cf3…), les priorités à chaque coup, l’ouverture, les erreurs à éviter, les tactiques. Tu peux revoir ce guide avec le bouton « ? » en haut.']
+  ];
+  let gi = 0;
+  function showGuide(i) {
+    gi = i; const [t, x] = GUIDE[i];
+    $('guideStep').textContent = `${i + 1} / ${GUIDE.length}`; $('guideTitle').textContent = t; $('guideText').textContent = x;
+    $('guideNext').textContent = i === GUIDE.length - 1 ? "C'est parti" : 'Suivant';
+    openSheet('guide');
+  }
+  $('guideNext').onclick = () => { if (gi < GUIDE.length - 1) showGuide(gi + 1); else { closeSheet('guide'); store('prof-echecs-guide', 1); } };
+  $('guideSkip').onclick = () => { closeSheet('guide'); store('prof-echecs-guide', 1); };
+  $('helpBtn').onclick = () => showGuide(0);
+  $('bubbleNotes').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) review(+b.dataset.i); });
   $('undoBtn').onclick = undo;
   $('hintBtn').onclick = hint;
   $('retryBtn').onclick = retry;
@@ -753,6 +787,7 @@
   });
   $('feed').addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b) review(+b.dataset.i); });
   $('elo').oninput = () => { settings.elo = +$('elo').value; $('eloOut').textContent = '≈' + settings.elo; saveSettings(); snapshot(); };
+  addEventListener('keydown', e => { if (e.key === 'Escape') { closeSheet('newSheet'); closeSheet('guide'); } });
   $('color').onchange = () => { settings.color = $('color').value; saveSettings(); snapshot(); };
   $('optCoach').onchange = () => { settings.coach = $('optCoach').checked; saveSettings(); snapshot(); };
   $('optWarn').onchange = () => { settings.warn = $('optWarn').checked; saveSettings(); snapshot(); };
@@ -785,9 +820,11 @@
       me = d.me; Object.assign(settings, d.settings || {}); feed = d.feed || []; stats = d.stats || stats; ended = !!d.ended; record = d.record || []; result = d.result || null;
       if (ended && record.length) renderReport(buildReport());
       syncControls(); renderFeed(); renderAll(); renderChecklist(); renderEval();
-      if (game.history().length && !ended) say('tip', 'Partie reprise', 'On reprend ta partie là où tu l’avais laissée.');
+      bubbleFrom = Math.max(0, feed.length - 2);
+      if (game.history().length && !ended) { bubbleFrom = feed.length; say('tip', 'Partie reprise', 'On reprend ta partie là où tu l’avais laissée.'); }
       if (!ended && game.turn() !== me) botTurn();
     } else newGame();
+    if (!load('prof-echecs-guide', 0)) showGuide(0);
   }
   window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
 }

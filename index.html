@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Partie avec le prof</title>
 <meta name="claude:search" content="Un échiquier jouable dans le navigateur contre un adversaire de niveau réglable, avec un prof qui commente chaque coup en français. Il signale les pièces en prise, les menaces adverses et les tactiques ratées, et propose des indices. Ambiance bois sombre, plateau beige et brun, comme un club d'échecs.">
 <link rel="manifest" href="manifest.webmanifest">
@@ -46,7 +46,7 @@ main{max-width:1240px;margin:0 auto;padding:8px 16px 40px;display:grid;grid-temp
 .pc.b{color:#1d1714;text-shadow:0 0 1px #0000,0 2px 3px #0004}
 .drag{position:fixed;pointer-events:none;z-index:50;transform:translate(-50%,-50%)}
 #arrows{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:4}
-.under{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px;max-width:640px;align-items:center}
+.under{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px;max-width:640px;align-items:center}
 button.b{font:600 15px Inter,sans-serif;min-height:44px;padding:0 16px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer}
 button.b:hover{border-color:var(--mute)}
 button.b.main{background:var(--tip);color:#231912;border-color:var(--tip)}
@@ -132,6 +132,43 @@ button.b.sm{min-height:36px;font-size:14px;padding:0 12px}
 .trend i{display:block;width:100%;background:var(--bad);border-radius:3px 3px 0 0;min-height:2px}
 #report .row,#trainCard .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px}
 button.b:disabled{opacity:.5;cursor:default}
+
+/* --- ergonomie mobile --- */
+header{position:relative}
+.help{position:absolute;right:16px;top:18px;width:40px;height:40px;border-radius:50%;border:1px solid var(--line);background:var(--panel);color:var(--ink);font:800 18px Archivo,Inter,sans-serif;cursor:pointer}
+.tabs button{display:inline-flex;align-items:center;gap:8px}
+.tabs svg{width:20px;height:20px;fill:currentColor;stroke:currentColor}
+.bubble{max-width:640px;margin-top:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 14px}
+#status{margin:0;font:800 17px Archivo,Inter,sans-serif;color:var(--ink)}
+#bubbleNotes .note{margin-top:8px}
+#bubbleNotes:empty{display:none}
+details.card summary{list-style:none;cursor:pointer;display:flex;align-items:center;justify-content:space-between;min-height:32px}
+details.card summary::-webkit-details-marker{display:none}
+details.card summary::after{content:"+";font:800 22px Archivo,Inter,sans-serif;color:var(--mute)}
+details.card[open] summary::after{content:"–"}
+details.card summary h2{margin:0}
+details.card[open] summary{margin-bottom:10px}
+#moves{margin-top:12px}
+.sheet{position:fixed;inset:0;background:#000b;display:none;align-items:flex-end;justify-content:center;z-index:100;padding:16px}
+.sheet.on{display:flex}
+.sheet .panel{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:18px;width:min(520px,100%);max-height:90vh;overflow-y:auto;display:grid;gap:6px}
+.sheet h2{font:800 22px Archivo,Inter,sans-serif;margin:0 0 6px}.sheet h3{font:800 16px Archivo,Inter,sans-serif;margin:10px 0 0;color:var(--tip)}
+.sheet .row{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
+#workCard{margin-bottom:12px;max-width:640px}
+body.work.nosession .boardwrap,body.work.nosession #trainCard,body.work.nosession .under{display:none}
+body.work:not(.nosession) #workCard{display:none}
+@media(min-width:861px){.sheet{align-items:center}}
+@media(max-width:860px){
+  header{padding:12px 16px 4px}header h1{font-size:26px}header p{display:none}.help{top:8px}
+  .tabs{position:fixed;bottom:0;left:0;right:0;z-index:60;background:var(--bg);border-top:1px solid var(--line);padding:6px 6px calc(6px + env(safe-area-inset-bottom));gap:4px;flex-wrap:nowrap}
+  .tabs button{flex:1;flex-direction:column;gap:2px;border:0;border-radius:10px;font-size:13px;min-height:54px;padding:4px}
+  .tabs button[aria-selected=true]{background:#ffffff14;color:var(--tip);border:0}
+  body{padding-bottom:80px}
+  main{padding-top:4px;gap:16px}
+  .under{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .under .b{padding:0 8px}
+  #evalbar{width:10px}
+}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -139,14 +176,23 @@ button.b:disabled{opacity:.5;cursor:default}
 <header>
   <h1>Partie avec le prof</h1>
   <p>Tu joues, l'adversaire répond, et le prof commente chaque coup.</p>
+  <button class="help" id="helpBtn" aria-label="Aide">?</button>
 </header>
 <nav class="tabs" role="tablist">
-  <button id="tabPlay" role="tab" aria-selected="true">Jouer avec le prof</button>
-  <button id="tabWork" role="tab" aria-selected="false">Travailler mes points faibles</button>
-  <button id="tabLesson" role="tab" aria-selected="false">Leçons</button>
+  <button id="tabPlay" role="tab" aria-selected="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20h10l-1-3H8zM9 16h6l-1-5 2-2-2-3h-4L8 9l2 2z"/></svg>Jouer</button>
+  <button id="tabWork" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke-width="2.4"/><circle cx="12" cy="12" r="3.4"/></svg>S'entraîner</button>
+  <button id="tabLesson" role="tab" aria-selected="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5c3-1 6-1 8 1 2-2 5-2 8-1v13c-3-1-6-1-8 1-2-2-5-2-8-1z"/></svg>Leçons</button>
 </nav>
 <main>
   <section>
+    <div class="card tm" id="workCard">
+      <h2>Mes points faibles</h2>
+      <div id="workProfile"></div>
+      <div class="row"><button class="b main" id="sessionBtn">Commencer une séance (10 exercices)</button></div>
+      <h3>Ou travaille un thème</h3>
+      <div id="workThemes" class="themes"></div>
+      <p class="small">Les exercices viennent de tes propres parties (erreurs et indices) ou sont créés sur le thème choisi. Le pourcentage indique ta réussite du premier coup.</p>
+    </div>
     <div class="boardwrap">
       <div id="evalbar" title="Évaluation"><div id="evalfill" style="height:50%"></div></div>
       <div class="bcol">
@@ -156,6 +202,24 @@ button.b:disabled{opacity:.5;cursor:default}
           <div id="promo"><div id="promoBtns"></div></div>
         </div>
       </div>
+    </div>
+    <div class="card gm" id="ask">
+      <h2>Attends, ce coup est une gaffe</h2>
+      <p>Avant que l'adversaire réponde : regarde ce qu'il pourrait faire après ton coup. Tu veux le reprendre ?</p>
+      <div class="row">
+        <button class="b main" id="retryBtn">Reprendre mon coup</button>
+        <button class="b" id="anywayBtn">Jouer quand même</button>
+      </div>
+    </div>
+    <div class="under">
+      <button class="b nl" id="hintBtn">Indice</button>
+      <button class="b gm" id="undoBtn">Annuler mon coup</button>
+      <button class="b gm" id="resignBtn">Abandonner</button>
+      <button class="b main gm" id="newBtn">Nouvelle partie</button>
+    </div>
+    <div class="bubble gm" id="bubble">
+      <p id="status"></p>
+      <div id="bubbleNotes"></div>
     </div>
     <div class="card lm" id="lessonCard">
       <p class="small" id="lessonStep" style="margin:0"></p>
@@ -168,44 +232,17 @@ button.b:disabled{opacity:.5;cursor:default}
     <div class="card tm" id="trainCard">
       <h2 id="trainCount">Entraînement</h2>
       <p id="trainText"></p>
-      <div class="row"><button class="b main" id="trainNext">Exercice suivant</button></div>
+      <div class="row"><button class="b main" id="trainNext">Exercice suivant</button><button class="b" id="trainStop">Arrêter la séance</button></div>
     </div>
     <div id="review"><span id="reviewText">Tu revois une position passée.</span><button class="b" id="backBtn">Retour à la partie</button></div>
-    <div class="under">
-      <button class="b gm" id="undoBtn">Annuler mon coup</button>
-      <button class="b nl" id="hintBtn">Indice</button>
-      <button class="b main gm" id="newBtn">Nouvelle partie</button>
-      <button class="b gm" id="resignBtn">Abandonner et analyser</button>
-      <span id="status"></span>
-    </div>
   </section>
   <aside>
     <div class="card lm" id="lessonsCard">
-      <h2>Les leçons</h2>
+      <h2>Toutes les leçons</h2>
       <p class="small" id="lessonDone" style="margin:0 0 10px"></p>
       <div id="lessonList"></div>
     </div>
-    <div class="card tm" id="workCard">
-      <h2>Mes points faibles</h2>
-      <div id="workProfile"></div>
-      <div class="row"><button class="b main" id="sessionBtn">Séance ciblée (10 exercices)</button></div>
-      <h3>Ou travaille un thème</h3>
-      <div id="workThemes" class="themes"></div>
-      <p class="small">Les exercices viennent de tes propres parties (erreurs et indices) ou sont créés sur le thème choisi. Le pourcentage indique ta réussite du premier coup.</p>
-    </div>
     <div class="card gm" id="report"></div>
-    <div class="card gm" id="ask">
-      <h2>Attends, ce coup est une gaffe</h2>
-      <p>Avant que l'adversaire réponde : regarde ce qu'il pourrait faire après ton coup. Tu veux le reprendre ?</p>
-      <div class="row">
-        <button class="b main" id="retryBtn">Reprendre mon coup</button>
-        <button class="b" id="anywayBtn">Jouer quand même</button>
-      </div>
-    </div>
-    <div class="card gm">
-      <h2>Le prof</h2>
-      <div id="feed"></div>
-    </div>
     <div class="card gm">
       <h2>Avant de jouer, vérifie</h2>
       <div class="chips">
@@ -215,33 +252,45 @@ button.b:disabled{opacity:.5;cursor:default}
       </div>
       <p class="small">Chaque coup : regarde d'abord les échecs, puis les captures, puis ce que menace l'adversaire.</p>
     </div>
-    <div class="card settings gm">
-      <h2>Réglages</h2>
-      <div class="lvl"><label for="elo">Niveau de l'adversaire</label><strong id="eloOut">≈1300</strong></div>
-      <input type="range" id="elo" min="800" max="1800" step="100" value="1300">
-      <p class="small" style="margin:0">Estimation approximative, pas un vrai classement chess.com. Le réglage s'applique tout de suite.</p>
-      <label class="row" for="color">Je joue
-        <select id="color"><option value="w">les Blancs</option><option value="b">les Noirs</option><option value="r">au hasard</option></select>
-        <span class="small" style="margin:0">(nouvelle partie)</span></label>
-      <label class="row"><input type="checkbox" id="optCoach" checked> Commentaires du prof</label>
-      <label class="row"><input type="checkbox" id="optWarn" checked> Me prévenir avant une gaffe</label>
-      <label class="row"><input type="checkbox" id="optEval" checked> Barre d'évaluation</label>
-    </div>
-    <div class="card gm">
-      <h2>Bilan de la partie</h2>
+    <details class="card gm" id="feedBox">
+      <summary><h2>Tous les commentaires du prof</h2></summary>
+      <div id="feed"></div>
+    </details>
+    <details class="card gm">
+      <summary><h2>Coups et bilan</h2></summary>
       <div class="stats">
         <div><strong id="sGaffes">0</strong><span>gaffes</span></div>
         <div><strong id="sErreurs">0</strong><span>erreurs</span></div>
         <div><strong id="sRatees">0</strong><span>tactiques ratées</span></div>
         <div><strong id="sEvitees">0</strong><span>gaffes évitées</span></div>
       </div>
-    </div>
-    <div class="card gm">
-      <h2>Coups</h2>
       <div id="moves"></div>
-    </div>
+    </details>
   </aside>
 </main>
+<div class="sheet" id="newSheet" role="dialog" aria-modal="true" aria-labelledby="newTitle">
+  <div class="panel settings">
+    <h2 id="newTitle">Nouvelle partie</h2>
+    <div class="lvl"><label for="elo">Niveau de l'adversaire</label><strong id="eloOut">≈1300</strong></div>
+    <input type="range" id="elo" min="800" max="1800" step="100" value="1300">
+    <p class="small" style="margin:0">Niveau approximatif. Commence vers 1200-1300 et monte de 100 quand tu gagnes souvent.</p>
+    <label class="row" for="color">Je joue
+      <select id="color"><option value="w">les Blancs</option><option value="b">les Noirs</option><option value="r">au hasard</option></select></label>
+    <h3>Aides du prof</h3>
+    <label class="row"><input type="checkbox" id="optCoach" checked> Commentaires après chaque coup</label>
+    <label class="row"><input type="checkbox" id="optWarn" checked> M'arrêter avant une gaffe</label>
+    <label class="row"><input type="checkbox" id="optEval" checked> Barre d'évaluation</label>
+    <div class="row"><button class="b main" id="startBtn">Commencer</button><button class="b" id="closeSheet">Fermer</button></div>
+  </div>
+</div>
+<div class="sheet" id="guide" role="dialog" aria-modal="true" aria-labelledby="guideTitle">
+  <div class="panel">
+    <p class="small" id="guideStep" style="margin:0"></p>
+    <h2 id="guideTitle"></h2>
+    <p id="guideText"></p>
+    <div class="row"><button class="b main" id="guideNext">Suivant</button><button class="b" id="guideSkip">Passer</button></div>
+  </div>
+</div>
 <script src="chess.js"></script>
 <script src="engine.js"></script>
 <script src="coach.js"></script>
