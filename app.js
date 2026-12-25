@@ -765,17 +765,27 @@
   }
 
   // ---------- Sauvegarde lors d'une mise à jour de la page ----------
-  function snapshot() {
-    try { window.claude?.hot?.snapshot(() => ({ pgn: game.pgn(), me, settings, feed, stats, ended, record, result })); } catch (e) {}
+  // État de la partie : gardé à chaque coup sur le téléphone, pour la retrouver si Android ferme l'appli en arrière-plan
+  function gameState() {
+    let pgn = game.pgn();
+    if (pending) { const g = new Chess(); g.load_pgn(pgn); g.undo(); pgn = g.pgn(); } // coup pas encore confirmé
+    return { pgn, me, settings, feed: feed.slice(-150), stats, ended, record, result };
   }
+  function snapshot() {
+    try { window.claude?.hot?.snapshot(gameState); } catch (e) {}
+    store('prof-echecs-partie', gameState());
+  }
+  for (const ev of ['pagehide', 'visibilitychange']) addEventListener(ev, () => { if (ev === 'pagehide' || document.visibilityState === 'hidden') snapshot(); });
   function start(d) {
     syncControls(); renderBankBtn();
+    if (!(d && d.pgn !== undefined && d.me)) d = load('prof-echecs-partie', null);
     if (d && d.pgn !== undefined && d.me) {
       game = new Chess();
       if (d.pgn) game.load_pgn(d.pgn);
       me = d.me; Object.assign(settings, d.settings || {}); feed = d.feed || []; stats = d.stats || stats; ended = !!d.ended; record = d.record || []; result = d.result || null;
       if (ended && record.length) renderReport(buildReport());
       syncControls(); renderFeed(); renderAll(); renderChecklist(); renderEval();
+      if (game.history().length && !ended) say('tip', 'Partie reprise', 'On reprend ta partie là où tu l’avais laissée.');
       if (!ended && game.turn() !== me) botTurn();
     } else newGame();
   }
